@@ -688,12 +688,16 @@ func generateServerWithState(
 	if err != nil {
 		return GenerateResult{}, nil, fmt.Errorf("load persisted credentials: %w", err)
 	}
+	// Results are written once the whole DAG finishes, so a mid-run dirty
+	// regeneration would otherwise reread a config.json that predates this
+	// run and re-mint every credential minted earlier in it. The in-memory
+	// state is authoritative within the run; layer it over the disk state.
+	persisted = overlayStateCredentials(persisted, state, serverName)
 
 	credsMap, err := resolveCredentials(cfg, persisted, genCfg, crossServerUsers)
 	if err != nil {
 		return GenerateResult{}, nil, fmt.Errorf("resolve credentials: %w", err)
 	}
-
 	for _, in := range cfg.Inbounds {
 		state.StoreInboundType(serverName, in.Tag, in.Type)
 		if in.ListenPort > 0 && in.ListenPort <= math.MaxUint16 {
@@ -821,6 +825,41 @@ func provisionCrossServerUsers(cfg config.Config, state *ServerState, serverName
 	}
 
 	return dirty
+}
+
+// overlayStateCredentials layers the credentials already resolved for this
+// server earlier in the current run over the set loaded from disk, so a dirty
+// regeneration reuses them instead of re-minting from the stale file.
+func overlayStateCredentials(
+	persisted config.PersistedCredentials,
+	state *ServerState,
+	server string,
+) config.PersistedCredentials {
+	for tag, creds := range state.credentials[server] {
+		users, ok := persisted.InboundUsers[tag]
+		if !ok {
+			users = make(map[string]config.UserCredentials, len(creds.Users))
+			persisted.InboundUsers[tag] = users
+		}
+		for name, uc := range creds.Users {
+			users[name] = config.UserCredentials{
+				UUID:     uc.UUID,
+				Password: uc.Password,
+				Flow:     uc.Flow,
+			}
+		}
+		if creds.ObfsPassword != "" {
+			persisted.ObfsPasswords[tag] = creds.ObfsPassword
+		}
+		if creds.Reality != nil {
+			persisted.RealityKeys[tag] = config.RealityKeyPair{
+				PrivateKey: creds.Reality.PrivateKey,
+				PublicKey:  creds.Reality.PublicKey,
+				ShortID:    creds.Reality.ShortID,
+			}
+		}
+	}
+	return persisted
 }
 
 func mergeCredentialsIntoState(state *ServerState, server string, tag string, creds InboundCredentials) {
