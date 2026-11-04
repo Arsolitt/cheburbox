@@ -1,7 +1,8 @@
 package generate
 
 import (
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -22,15 +23,16 @@ const (
 	certSerial       = 1
 )
 
-// GenerateSelfSignedCert creates a self-signed certificate and Ed25519 private key
-// for the given server name, returning the DER-encoded certificate and the
-// typed private key.
+// GenerateSelfSignedCert creates a self-signed certificate and ECDSA P-256
+// private key for the given server name, returning the DER-encoded certificate
+// and the typed private key. P-256, not Ed25519: sing-box's hysteria2 QUIC
+// listener rejects Ed25519 certs with a TLS handshake failure.
 //
 //nolint:revive // "generate.Generate" stutter is intentional for API clarity.
-func GenerateSelfSignedCert(serverName string) ([]byte, ed25519.PrivateKey, error) {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
+func GenerateSelfSignedCert(serverName string) ([]byte, *ecdsa.PrivateKey, error) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, nil, fmt.Errorf("generate ed25519 key: %w", err)
+		return nil, nil, fmt.Errorf("generate ecdsa p-256 key: %w", err)
 	}
 
 	template := &x509.Certificate{
@@ -42,7 +44,7 @@ func GenerateSelfSignedCert(serverName string) ([]byte, ed25519.PrivateKey, erro
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 	}
 
-	certDER, err := x509.CreateCertificate(rand.Reader, template, template, priv.Public(), priv)
+	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &priv.PublicKey, priv)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create certificate: %w", err)
 	}
