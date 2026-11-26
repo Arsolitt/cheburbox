@@ -387,6 +387,15 @@ func assembleOptions(
 		opts.Providers = providers
 	}
 
+	if len(cfg.Services) > 0 {
+		ctx := include.Context(context.Background())
+		var services []option.Service
+		if err := singjson.UnmarshalContext(ctx, cfg.Services, &services); err != nil {
+			return nil, fmt.Errorf("unmarshal services: %w", err)
+		}
+		opts.Services = services
+	}
+
 	if cfg.Route == nil && opts.Route != nil {
 		opts.Route.AutoDetectInterface = true
 	}

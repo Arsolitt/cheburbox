@@ -16,6 +16,7 @@ type Config struct {
 	Inbounds     []Inbound       `json:"inbounds,omitempty"`
 	Outbounds    []Outbound      `json:"outbounds,omitempty"`
 	Providers    json.RawMessage `json:"providers,omitempty"`
+	Services     json.RawMessage `json:"services,omitempty"`
 	Endpoint     string          `json:"endpoint,omitempty"`
 	Version      int             `json:"version"`
 	Route        *Route          `json:"route,omitempty"`
