@@ -71,9 +71,7 @@ func toRangeFromU16(r amnezigo.U16Range) *badoption.Range[uint32] {
 // WireGuardAmnezia block. Shared params (Jc/Jmin/Jmax/S1-S4/H1-H4) must be
 // identical on server and client; I1-I5 are client-only and omitted here. The
 // AWG 3.x fields (header protection key and the six transport ranges) map when
-// the target version sets them. RandomTrailers/DisableCookies are deliberately
-// NOT mapped: option.WireGuardAmnezia has no such fields — sing-box-extended
-// cannot express the 3.1 flags, so cheburbox pins them off on every side.
+// the target version sets them. Trailer policy comes from the inbound, not the preset.
 func toAmneziaShared(s amnezigo.ServerObfuscationConfig) option.WireGuardAmnezia {
 	return option.WireGuardAmnezia{
 		JC:   s.Jc,
@@ -143,12 +141,17 @@ func cloneWGAmnezia(a option.WireGuardAmnezia) option.WireGuardAmnezia {
 // type-id avoidance no longer applies — amnezigo pipeline.go fillMissingHeaders),
 // and the block additionally carries a fresh header-protection key plus the
 // mirrored transport-range defaults.
-func generateAmneziaShared(version amnezigo.AWGVersion) (option.WireGuardAmnezia, error) {
+func generateAmneziaShared(version amnezigo.AWGVersion, trailers bool) (option.WireGuardAmnezia, error) {
 	minS := 0
 	if version >= amnezigo.AWG30 {
 		minS = headerProtectionNonceFloor
 	}
-	s := amnezigo.GenerateSPrefixes(minS)
+	var s amnezigo.SPrefixes
+	if trailers {
+		s = amnezigo.GenerateUniformSPrefixes(minS)
+	} else {
+		s = amnezigo.GenerateSPrefixes(minS)
+	}
 	forbidden := amnezigo.PaddedSizes(s.S1, s.S2, s.S3, s.S4)
 	j, err := amnezigo.GenerateJunkParamsWithForbidden(forbidden)
 	if err != nil {
@@ -193,41 +196,44 @@ func standardAmneziaHeaderRanges() [4]amnezigo.HeaderRange {
 	return [4]amnezigo.HeaderRange{{Min: 1, Max: 1}, {Min: 2, Max: 2}, {Min: 3, Max: 3}, {Min: 4, Max: 4}}
 }
 
-// amneziaVersion resolves the effective AWG version for an amnezia config.
-// Empty means "2.0" — deliberately NOT amnezigo's DefaultAWGVersion (3.1), so
-// existing servers keep emitting the exact 2.0 key set until an operator opts
-// in. Never pass "" to amnezigo.ParseAWGVersion directly: its empty value means
-// 3.1.
-func amneziaVersion(amnezia *config.AmneziaConfig) (amnezigo.AWGVersion, error) {
-	raw := "2.0"
-	if amnezia != nil && amnezia.Version != "" {
-		raw = amnezia.Version
-	}
-	version, err := amnezigo.ParseAWGVersion(raw)
-	if err != nil {
-		return 0, fmt.Errorf("resolve amnezia version: %w", err)
-	}
-	return version, nil
-}
-
-// resolveServerAmnezia returns the shared amnezia block for a server endpoint.
-// A persisted block wins verbatim only when its transport-protection state
-// matches the requested version (persistedHasTP == wantTP): a 2.0 block under a
-// 3.x request (or vice versa) is regenerated for the requested version — the
-// endpoint private key persists separately and is unaffected. Otherwise, when
-// a preset is named, the block is derived from that amnezigo preset (3.x adds
-// the generated header-protection key, keeps the preset's ContentPadding
-// verbatim and applies the mirrored range defaults); with no preset, a fresh
-// fully-random block is generated for the requested version.
+// resolveServerAmnezia applies the inbound trailer policy even when reusing
+// existing keys. Native AWG 3.1 clients classify by size (amnezigo TRL001);
+// align the handshake prefixes to S4 to preserve transport overhead.
 func resolveServerAmnezia(
 	tag string,
 	amnezia *config.AmneziaConfig,
 	persisted config.PersistedCredentials,
 ) (option.WireGuardAmnezia, error) {
-	version, err := amneziaVersion(amnezia)
+	version, err := amnezia.ResolvedVersion()
 	if err != nil {
 		return option.WireGuardAmnezia{}, err
 	}
+	if amnezia == nil {
+		amnezia = &config.AmneziaConfig{}
+	}
+	shared, err := resolveAmneziaMaterial(tag, amnezia, version, persisted)
+	if err != nil {
+		return option.WireGuardAmnezia{}, err
+	}
+	shared.RandomTrailers = amnezia.RandomTrailers
+	if shared.RandomTrailers {
+		s := max(shared.S4, headerProtectionNonceFloor)
+		shared.S1, shared.S2, shared.S3, shared.S4 = s, s, s, s
+		if err := amnezigo.ValidatePacketSizes(s, s, s, s, nil, shared.JMin, shared.JMax); err != nil {
+			return option.WireGuardAmnezia{}, fmt.Errorf("align amnezia random trailer prefixes: %w", err)
+		}
+	}
+	return shared, nil
+}
+
+// resolveAmneziaMaterial reuses the shared block unless switching between
+// 2.0 and 3.x, which changes whether header protection is required.
+func resolveAmneziaMaterial(
+	tag string,
+	amnezia *config.AmneziaConfig,
+	version amnezigo.AWGVersion,
+	persisted config.PersistedCredentials,
+) (option.WireGuardAmnezia, error) {
 	wantTP := version >= amnezigo.AWG30
 
 	if ep, ok := persisted.WireGuardEndpoints[tag]; ok && ep.Amnezia != nil {
@@ -237,11 +243,7 @@ func resolveServerAmnezia(
 		}
 	}
 
-	preset := ""
-	if amnezia != nil {
-		preset = amnezia.Preset
-	}
-	if preset != "" {
+	if preset := amnezia.Preset; preset != "" {
 		p, err := amnezigo.GetPreset(preset)
 		if err != nil {
 			return option.WireGuardAmnezia{}, fmt.Errorf("resolve amnezia preset %q: %w", preset, err)
@@ -261,11 +263,9 @@ func resolveServerAmnezia(
 			s.ContentPadding = amnezigo.U16Range{}
 			s.HeaderProtectionKey = ""
 		}
-		s.RandomTrailers = false
-		s.DisableCookies = false
 		return toAmneziaShared(s), nil
 	}
-	return generateAmneziaShared(version)
+	return generateAmneziaShared(version, amnezia.RandomTrailers)
 }
 
 // resolveWGPrivateKey returns the server endpoint's private/public key pair.
@@ -436,34 +436,9 @@ func buildServerWGPeers(peers map[string]AmneziaWGPeerCreds) []option.WireGuardP
 // copied verbatim from the server so both ends match, and client-only I1-I5 are
 // freshly generated via amnezigo.GenerateCPS seeded with the server's S1.
 func buildClientAmnezia(shared option.WireGuardAmnezia, protocol string, mtu int) option.WireGuardAmnezia {
-	i1, i2, i3, i4, i5 := amnezigo.GenerateCPS(protocol, mtu, shared.S1, 0)
-	return option.WireGuardAmnezia{
-		JC:   shared.JC,
-		JMin: shared.JMin,
-		JMax: shared.JMax,
-		S1:   shared.S1,
-		S2:   shared.S2,
-		S3:   shared.S3,
-		S4:   shared.S4,
-		H1:   cloneRangeUint32(shared.H1),
-		H2:   cloneRangeUint32(shared.H2),
-		H3:   cloneRangeUint32(shared.H3),
-		H4:   cloneRangeUint32(shared.H4),
-
-		HeaderProtectionKey:    shared.HeaderProtectionKey,
-		ContentPaddingAddition: cloneRangeUint32(shared.ContentPaddingAddition),
-		RekeyAfterTime:         cloneRangeUint32(shared.RekeyAfterTime),
-		RekeyTimeout:           cloneRangeUint32(shared.RekeyTimeout),
-		RejectAfterTime:        cloneRangeUint32(shared.RejectAfterTime),
-		KeepaliveTimeout:       cloneRangeUint32(shared.KeepaliveTimeout),
-		MaxHandshakeAttempts:   cloneRangeUint32(shared.MaxHandshakeAttempts),
-
-		I1: i1,
-		I2: i2,
-		I3: i3,
-		I4: i4,
-		I5: i5,
-	}
+	client := cloneWGAmnezia(shared)
+	client.I1, client.I2, client.I3, client.I4, client.I5 = amnezigo.GenerateCPS(protocol, mtu, shared.S1, 0)
+	return client
 }
 
 // resolvePeerEndpoint returns the (host, port) a client should dial for its

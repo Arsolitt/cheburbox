@@ -68,6 +68,7 @@ The Phase 2 check changes the working directory into each server directory befor
 | 1 | Dependency graph builds without self-references or cycles | reported as a single `(global)` failure if it fails |
 | 1 | Two `hysteria2` inbounds in the same server do not share `tls.server_name` (would collide on cert files) | per-server |
 | 1 | `amneziawg` inbound requires a non-zero `listen_port`, exactly one CIDR address, and (when the `amnezia` block is set) a valid protocol (one of `quic`, `dns`, `dtls`, `stun`, `sip`, `rtp`, `random`), a valid preset, and a valid version (`""`/`2.0`/`3.0`/`3.1`) | per-server |
+| 1 | `amnezia.random_trailers: true` requires explicit `amnezia.version: "3.1"` | per-server |
 | 1 | `amneziawg` outbound requires a target server, a target inbound tag, and exactly one CIDR address | per-server |
 | 1 | `urltest` / `selector` outbound `outbounds` lists reference only outbound tags defined on the same server (groups are intra-server only) | per-server |
 | 1 | Each cross-server outbound's `inbound` tag exists on the referenced target server. Targets outside the loaded scope (e.g. when `--server` narrows it) are skipped silently | per-server |
@@ -102,7 +103,7 @@ Validation is a static and offline check. It does not:
 | `FAIL  <server>: server "X": amneziawg inbound "Y" has invalid address CIDR "C": <parse error>` | An `amneziawg` inbound address does not parse as a CIDR prefix. |
 | `FAIL  <server>: server "X": amneziawg inbound "Y" has invalid amnezia protocol "P" (want one of quic, dns, dtls, stun, sip, rtp, random)` | The `amnezia.protocol` value is not in the allowed set. |
 | `FAIL  <server>: server "X": amneziawg inbound "Y" has unknown amnezia preset "P"` | The `amnezia.preset` value is not a known preset. |
-| `FAIL  <server>: server "X": amneziawg inbound "Y" has invalid amnezia version "V" (want one of 2.0, 3.0, 3.1)` | The `amnezia.version` value is not in the allowed set. |
+| `FAIL  <server>: server "X": amneziawg inbound "Y": invalid amnezia version "V" (want one of 2.0, 3.0, 3.1)` | The `amnezia.version` value is not in the allowed set. |
 | `FAIL  <server>: server "X": amneziawg outbound "Y" requires a target server` | An `amneziawg` outbound has an empty `server`. |
 | `FAIL  <server>: server "X": amneziawg outbound "Y" requires a target inbound` | An `amneziawg` outbound has an empty `inbound`. |
 | `FAIL  <server>: server "X": amneziawg outbound "Y" requires exactly one address CIDR, got N` | An `amneziawg` outbound does not have exactly one address entry. |

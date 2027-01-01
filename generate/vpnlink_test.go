@@ -268,9 +268,8 @@ func TestAWGClientINI_PreservesFields(t *testing.T) {
 	}
 }
 
-// TestAWGClientINI_TransportProtectionKeys asserts the exact AWG 3.x key set a
-// header-protected client INI carries: the key plus the six ranges from the
-// block, with the 3.1 flags pinned off (sing-box-extended cannot express them).
+// TestAWGClientINI_TransportProtectionKeys checks that AWG 3.1 links match
+// the endpoint's trailer mode and keep cookies enabled.
 func TestAWGClientINI_TransportProtectionKeys(t *testing.T) {
 	t.Parallel()
 
@@ -296,9 +295,9 @@ func TestAWGClientINI_TransportProtectionKeys(t *testing.T) {
 			JMin: 10,
 			JMax: 20,
 			S1:   30,
-			S2:   40,
-			S3:   50,
-			S4:   60,
+			S2:   30,
+			S3:   30,
+			S4:   30,
 			H1:   &badoption.Range[uint32]{From: 1, To: 1},
 			H2:   &badoption.Range[uint32]{From: 2, To: 2},
 			H3:   &badoption.Range[uint32]{From: 3, To: 3},
@@ -314,26 +313,34 @@ func TestAWGClientINI_TransportProtectionKeys(t *testing.T) {
 		},
 	}
 
-	ini, err := awgClientINI(wg, nil)
-	if err != nil {
-		t.Fatalf("awgClientINI: %v", err)
-	}
-	text := string(ini)
+	for _, tc := range []struct {
+		randomTrailers bool
+		want           string
+	}{
+		{false, "off"},
+		{true, "on"},
+	} {
+		wg.Amnezia.RandomTrailers = tc.randomTrailers
+		ini, err := awgClientINI(wg, nil)
+		if err != nil {
+			t.Fatalf("awgClientINI (trailers %s): %v", tc.want, err)
+		}
+		text := string(ini)
 
-	wantSubstrings := []string{
-		"HeaderProtectionKey = " + hpk,
-		"ContentPaddingAddition = 2-10",
-		"RekeyAfterTime = 120-180",
-		"RekeyTimeout = 5-8",
-		"RejectAfterTime = 180-240",
-		"KeepaliveTimeout = 8-12",
-		"MaxHandshakeAttempts = 16-20",
-		"RandomTrailers = off",
-		"DisableCookies = off",
-	}
-	for _, want := range wantSubstrings {
-		if !strings.Contains(text, want) {
-			t.Errorf("INI missing %q\n--- INI ---\n%s", want, text)
+		for _, want := range []string{
+			"HeaderProtectionKey = " + hpk,
+			"ContentPaddingAddition = 2-10",
+			"RekeyAfterTime = 120-180",
+			"RekeyTimeout = 5-8",
+			"RejectAfterTime = 180-240",
+			"KeepaliveTimeout = 8-12",
+			"MaxHandshakeAttempts = 16-20",
+			"RandomTrailers = " + tc.want,
+			"DisableCookies = off",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("INI (trailers %s) missing %q", tc.want, want)
+			}
 		}
 	}
 }

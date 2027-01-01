@@ -498,6 +498,25 @@ func assertAmneziaHeaderRange(t *testing.T, name string, got *badoption.Range[ui
 	}
 }
 
+func TestAmneziaWGRandomTrailers(t *testing.T) {
+	t.Parallel()
+
+	for _, preset := range []string{"", "stealth-paranoid"} {
+		cfg := &config.AmneziaConfig{Version: "3.1", Preset: preset, RandomTrailers: true}
+		shared, err := resolveServerAmnezia("awg", cfg, config.PersistedCredentials{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !shared.RandomTrailers || shared.DisableCookies || shared.HeaderProtectionKey == "" {
+			t.Errorf("preset %q: expected trailers, cookies and header protection", preset)
+		}
+		if shared.S1 != shared.S4 || shared.S2 != shared.S4 || shared.S3 != shared.S4 ||
+			shared.S4 < headerProtectionNonceFloor {
+			t.Errorf("preset %q: trailer prefixes must be uniform and meet the header protection floor", preset)
+		}
+	}
+}
+
 // TestResolveServerAmneziaVersionLifecycle covers the persisted-block version
 // gate: a persisted block wins verbatim only when its transport-protection
 // state matches the requested version (persistedHasTP == wantTP); on a
@@ -613,6 +632,45 @@ func TestResolveServerAmneziaVersionLifecycle(t *testing.T) {
 		}
 		if !reflect.DeepEqual(block, *block3x) {
 			t.Errorf("block = %+v, want verbatim reuse of %+v", block, *block3x)
+		}
+	})
+
+	t.Run("toggle_trailers_without_rotating_material", func(t *testing.T) {
+		t.Parallel()
+		cfg := &config.AmneziaConfig{Version: "3.1", RandomTrailers: true}
+		enabled, err := resolveServerAmnezia(tag, cfg, persistedWith(block3x))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := *block3x
+		want.RandomTrailers = true
+		want.S1, want.S2, want.S3 = want.S4, want.S4, want.S4
+		if block3x.RandomTrailers || block3x.S1 != 30 || !reflect.DeepEqual(enabled, want) {
+			t.Fatal("enabling trailers must change only the resolved trailer flag and handshake prefixes")
+		}
+		client := buildClientAmnezia(enabled, "quic", 1280)
+		if !client.RandomTrailers || client.DisableCookies || client.S2 != want.S2 || client.S4 != want.S4 {
+			t.Fatal("client did not inherit server trailer, cookie and prefix settings")
+		}
+		cfg.RandomTrailers = false
+		disabled, err := resolveServerAmnezia(tag, cfg, persistedWith(&enabled))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want.RandomTrailers = false
+		if !reflect.DeepEqual(disabled, want) {
+			t.Fatal("disabling trailers must keep the saved keys and prefixes")
+		}
+	})
+
+	t.Run("reject_junk_collision_after_prefix_alignment", func(t *testing.T) {
+		t.Parallel()
+		saved := *block3x
+		// 148 + S4 lies in this range, but 148 + the old S1 does not.
+		saved.JMin, saved.JMax = 159, 161
+		cfg := &config.AmneziaConfig{Version: "3.1", RandomTrailers: true}
+		if _, err := resolveServerAmnezia(tag, cfg, persistedWith(&saved)); err == nil {
+			t.Fatal("accepted a junk range overlapping the new handshake size")
 		}
 	})
 

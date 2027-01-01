@@ -932,6 +932,28 @@ func TestCheckAmneziaWGInboundValidVersions(t *testing.T) {
 	}
 }
 
+func TestCheckAmneziaWGRandomTrailersRequire31(t *testing.T) {
+	t.Parallel()
+
+	for _, version := range []string{"", "2.0", "3.0", "3.1"} {
+		cfg := config.Config{Inbounds: []config.Inbound{{
+			Type:       generate.TypeAmneziaWG,
+			Tag:        "awg-in",
+			ListenPort: 51820,
+			Address:    []string{"10.0.0.1/24"},
+			Amnezia:    &config.AmneziaConfig{Version: version, RandomTrailers: true},
+		}}}
+		errs := checkAmneziaWGInbounds("srv1", cfg)
+		if version == "3.1" {
+			if len(errs) != 0 {
+				t.Errorf("3.1 with trailers rejected: %v", errs)
+			}
+		} else if len(errs) != 1 || !strings.Contains(errs[0].Error(), "random_trailers") {
+			t.Errorf("version %q: expected trailer compatibility error, got %v", version, errs)
+		}
+	}
+}
+
 // TestCheckAmneziaWGInboundInvalidVersion asserts an unsupported version value
 // produces exactly one error that mentions "invalid amnezia version".
 func TestCheckAmneziaWGInboundInvalidVersion(t *testing.T) {

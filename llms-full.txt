@@ -1007,7 +1007,8 @@ Only `protocol`, `preset`, `version`, and `mtu` are user-facing. The raw Jc/Jmin
 | --- | --- | --- | --- | --- |
 | `protocol` | `string` | `quic` | No | AmneziaWG transport protocol. One of `quic`, `dns`, `dtls`, `stun`, `sip`, `rtp`, `random`. |
 | `preset` | `string` | _(empty)_ | No | amnezigo preset name (e.g. `home-balanced`, `mobile-aggressive`). Empty → fully random shared params per server. |
-| `version` | `string` | _(empty ≡ `"2.0"`)_ | No | AmneziaWG generation: `""`/`"2.0"`/`"3.0"`/`"3.1"`. Empty means 2.0 (existing servers keep the exact 2.0 key set). `"3.0"`/`"3.1"` add header protection (key + S-prefixes ≥ 12 + six transport ranges: `content_padding_addition` and five timers, defaults `2-10`, `120-180`, `5-8`, `180-240`, `8-12`, `16-20`). With a preset the preset's `ContentPadding` and H1-H4 are kept; without one, H1-H4 collapse to the standard `1-4`. The 3.1 `RandomTrailers`/`DisableCookies` flags are never emitted (sing-box-extended cannot express them). 3.x requires a sing-box-extended runtime ≥ 2.6.5 and 3.x-capable AmneziaVPN apps; changing `version` regenerates the server's amnezia block. |
+| `version` | `string` | _(empty ≡ `"2.0"`)_ | No | AmneziaWG generation: `""`/`"2.0"`/`"3.0"`/`"3.1"`. Empty means 2.0 (existing servers keep the exact 2.0 key set). `"3.0"`/`"3.1"` add header protection (key + S-prefixes ≥ 12 + six transport ranges: `content_padding_addition` and five timers, defaults `2-10`, `120-180`, `5-8`, `180-240`, `8-12`, `16-20`). With a preset the preset's `ContentPadding` and H1-H4 are kept; without one, H1-H4 collapse to the standard `1-4`. Switching between 2.0 and 3.x regenerates the server's amnezia block. |
+| `random_trailers` | `bool` | `false` | No | Requires `version: "3.1"` and trailer-capable peers (e.g. sing-box-extended `1.14.10-extended-2.7.6`). Applies to all clients of this endpoint. Enabling aligns S1–S4 to S4 (minimum 12) for native clients without rotating keys or disabling cookies. Disabling retains the saved prefix sizes. |
 | `mtu` | `int` | `1280` | No | Transport MTU. Overrides the inbound-level `mtu` when set. |
 
 ### Generated Output
@@ -1262,7 +1263,7 @@ Same as VLESS: `endpoint` overrides the server address, but the port always come
 
 Routes traffic to another server's AmneziaWG inbound. Like the inbound, this is emitted as a native sing-box `wireguard` endpoint under `endpoints[]` (not an outbound). The client owns its own persisted X25519 keypair; its derived public key is registered as a peer on the target server's endpoint (keyed by the resolved user name), mirroring the VLESS/Hysteria2 cross-server model.
 
-The client inherits the target server's shared amnezia parameters (Jc/Jmin/Jmax/S1-S4/H1-H4, plus the AWG 3.x header-protection key and transport ranges when the server runs `version` `"3.0"`/`"3.1"`) verbatim and additionally generates its own client-only I1-I5 parameters. Its single peer is the server: server public key + `endpoint:port`, `allowed_ips` `0.0.0.0/0,::/0`. The 3.1 `RandomTrailers`/`DisableCookies` flags are never emitted: sing-box-extended cannot express them, so every side runs with both off (`vpn://` links carry `RandomTrailers = off` / `DisableCookies = off`).
+The client inherits the target server's shared amnezia parameters (Jc/Jmin/Jmax/S1-S4/H1-H4, AWG 3.x header protection and transport ranges, and the 3.1 random trailer setting) and generates its own client-only I1-I5 parameters. Its single peer is the server: server public key + `endpoint:port`, `allowed_ips` `0.0.0.0/0,::/0`. When toggling random trailers, update the server, all clients and imported `vpn://` profiles together.
 
 > **`type`**: `"amneziawg"`
 
@@ -1838,10 +1839,10 @@ AmneziaWG uses three layers of persisted cryptographic material, all stored in t
 
 - **Server private key.** An X25519 keypair generated via the bundled `amnezigo` library. The private key persists; the public key is always derived from it, so the two can never drift.
 - **Shared amnezia parameters.** Jc/Jmin/Jmax/S1-S4/H1-H4, generated once (randomised, avoiding the padded WireGuard handshake sizes). These must match on server and client, so clients copy them verbatim from their target server. **No I1-I5 on the server side** — those are client-only.
-- **AWG 3.x header protection (optional).** When `amnezia.version` is `"3.0"`/`"3.1"`, the block also persists the generated header-protection key (32 random bytes, base64) and the six transport ranges. A persisted block wins verbatim only when its transport-protection state matches the requested version; changing `version` regenerates the block (the endpoint private key is unaffected).
+- **AWG 3.x header protection (optional).** When `amnezia.version` is `"3.0"`/`"3.1"`, the block also persists the generated header-protection key (32 random bytes, base64) and the six transport ranges. Switching between 2.0 and 3.x regenerates the shared block (the endpoint private key is unaffected). The inbound's trailer setting takes precedence over saved state.
 - **Client private keys.** Each cross-server client owns its own persisted X25519 keypair; its derived public key is registered as a peer on the target server. A preshared key is also persisted per client peer.
 
-Only `protocol`, `preset`, `version`, and `mtu` are user-facing in `cheburbox.json` (`AmneziaConfig`); the raw Jc/S1/H1/I1 values are generated, never specified. A normal run reuses them from the previous `config.json`; `--full-reset` regenerates all of them (including header-protection keys).
+Only `protocol`, `preset`, `version`, `random_trailers`, and `mtu` are user-facing in `cheburbox.json` (`AmneziaConfig`); the raw Jc/S1/H1/I1 values are generated, never specified. A normal run reuses the saved shared parameters from `config.json`; `--full-reset` regenerates all of them (including header-protection keys).
 
 ## Certificate Generation
 
@@ -2549,7 +2550,7 @@ Sing-box 1.13 promoted WireGuard from an outbound to a top-level **endpoint** (`
 
 ### Why can't I set the AmneziaWG Jc / S1 / H1 / I1 parameters directly?
 
-You cannot. Only `amnezia.protocol` (one of `quic`/`dns`/`dtls`/`stun`/`sip`/`rtp`/`random`, default `quic`), `amnezia.preset` (named parameter bundle, empty for fully random), `amnezia.version` (`""`/`"2.0"`/`"3.0"`/`"3.1"`, empty ≡ `"2.0"`; `"3.0"`/`"3.1"` enable header protection), and `amnezia.mtu` (default `1280`) are user-facing in `cheburbox.json`. The raw obfuscation parameters — shared Jc/Jmin/Jmax/S1-S4/H1-H4 on the server, the AWG 3.x header-protection key and transport ranges when enabled, plus client-only I1-I5 — are generated by the bundled `amnezigo` library and persisted in `config.json` so they stay stable across runs. Editing them by hand is overwritten on the next generate; use `--full-reset` to rotate them.
+Use `amnezia.protocol`, `amnezia.preset`, `amnezia.version`, `amnezia.random_trailers` (3.1 only) and `amnezia.mtu` in `cheburbox.json`. Cheburbox generates the raw parameters, reuses the shared block from `config.json` where compatible and generates client-only I1-I5. `--full-reset` rotates all credentials.
 
 ### Why is the Reality Short ID 16 hex characters?
 

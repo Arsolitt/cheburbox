@@ -92,7 +92,7 @@ A server that declares `amneziawg`-typed inbounds or outbounds gets a **top-leve
 
 - The client's own X25519 `PrivateKey`.
 - A single peer pointing at the target server: the server's public key, the server's `address:port` endpoint, a preshared key, and `AllowedIPs` of `["0.0.0.0/0", "::/0"]` (all traffic).
-- A client-adapted Amnezia block: the server's shared params (including the AWG 3.x header-protection key and transport ranges when the server runs `version` `"3.0"`/`"3.1"`) are inherited, with client-only `I1`–`I5` freshly generated. The 3.1 `RandomTrailers`/`DisableCookies` flags are never emitted — sing-box-extended cannot express them, so every side runs with both off and `vpn://` links carry `RandomTrailers = off` / `DisableCookies = off`.
+- A client-adapted Amnezia block: the server's shared params (including AWG 3.x header protection and transport ranges) are inherited, with client-only `I1`–`I5` freshly generated. The server's [3.1 trailer setting](./configuration.md#amneziaconfig) also applies to clients and `vpn://` links. Enabling trailers aligns S1–S3 to S4 without rotating keys or disabling cookies.
 
 See [Credential persistence](#credential-persistence) for how endpoint keys are reused across runs.
 

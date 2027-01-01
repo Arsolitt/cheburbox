@@ -108,10 +108,8 @@ func vpnDisplayName(tag string) string {
 // INI via amnezigo.WriteClientConfig. The DNS list is joined into the Interface
 // DNS line; WriteClientConfig always emits a "DNS =" line even when empty. The
 // 3.x transport-protection fields are carried through when the block has a
-// header-protection key (AWG 3.x); RandomTrailers/DisableCookies are pinned
-// off because every cheburbox endpoint is a sing-box-extended instance that
-// cannot express them — enabling them on any AmneziaVPN peer would
-// desynchronize classifier/cookie behavior with the sing-box side.
+// header-protection key (AWG 3.x). RandomTrailers must match the endpoint;
+// cookies remain enabled.
 func awgClientINI(wg *option.WireGuardEndpointOptions, dns []string) ([]byte, error) {
 	peer := wg.Peers[0]
 	a := wg.Amnezia
@@ -154,7 +152,7 @@ func awgClientINI(wg *option.WireGuardEndpointOptions, dns []string) ([]byte, er
 					RejectAfterTime:      fromRangeToU16(a.RejectAfterTime),
 					KeepaliveTimeout:     fromRangeToU16(a.KeepaliveTimeout),
 					MaxHandshakeAttempts: fromRangeToU16(a.MaxHandshakeAttempts),
-					RandomTrailers:       false,
+					RandomTrailers:       a.RandomTrailers,
 					DisableCookies:       false,
 				},
 			},

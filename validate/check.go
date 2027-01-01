@@ -529,34 +529,12 @@ func checkAmneziaWGInbounds(server string, cfg config.Config) []error {
 			))
 		}
 
-		if in.Amnezia != nil {
-			if err := checkAmneziaWGVersion(server, in.Tag, in.Amnezia.Version); err != nil {
-				errs = append(errs, err)
-			}
+		if _, err := in.Amnezia.ResolvedVersion(); err != nil {
+			errs = append(errs, fmt.Errorf("server %q: amneziawg inbound %q: %w", server, in.Tag, err))
 		}
 	}
 
 	return errs
-}
-
-// checkAmneziaWGVersion validates the AWG version selector of an amneziawg
-// inbound. An empty value is the 2.0 default and always valid; amnezigo's
-// ParseAWGVersion must never see the empty string directly (its empty value
-// means 3.1).
-func checkAmneziaWGVersion(server, tag, rawVersion string) error {
-	version := rawVersion
-	if version == "" {
-		version = "2.0"
-	}
-	if _, err := amnezigo.ParseAWGVersion(version); err != nil {
-		return fmt.Errorf(
-			"server %q: amneziawg inbound %q has invalid amnezia version %q (want one of 2.0, 3.0, 3.1)",
-			server,
-			tag,
-			rawVersion,
-		)
-	}
-	return nil
 }
 
 // checkAmneziaWGOutbounds validates Phase-1 intra-server rules for amneziawg
