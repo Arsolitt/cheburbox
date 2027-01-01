@@ -336,6 +336,8 @@ linters:
         - github.com/Diniboy1123/connect-ip-go
         - github.com/shtorm-7/go-cache/v2
         - github.com/sagernet/sing
+        - github.com/shtorm-7/rmux
+        - github.com/kulikov0/headless-client
 
     govet:
       # Enable all analyzers.

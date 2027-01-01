@@ -314,11 +314,11 @@ func TestAWGClientINI_TransportProtectionKeys(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		randomTrailers bool
 		want           string
+		randomTrailers bool
 	}{
-		{false, "off"},
-		{true, "on"},
+		{"off", false},
+		{"on", true},
 	} {
 		wg.Amnezia.RandomTrailers = tc.randomTrailers
 		ini, err := awgClientINI(wg, nil)

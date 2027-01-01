@@ -517,6 +517,25 @@ func TestAmneziaWGRandomTrailers(t *testing.T) {
 	}
 }
 
+func assertNoTransportRanges(t *testing.T, block option.WireGuardAmnezia) {
+	t.Helper()
+	if block.HeaderProtectionKey != "" {
+		t.Errorf("block must not carry a header protection key, got %q", block.HeaderProtectionKey)
+	}
+	for name, r := range map[string]*badoption.Range[uint32]{
+		"ContentPaddingAddition": block.ContentPaddingAddition,
+		"RekeyAfterTime":         block.RekeyAfterTime,
+		"RekeyTimeout":           block.RekeyTimeout,
+		"RejectAfterTime":        block.RejectAfterTime,
+		"KeepaliveTimeout":       block.KeepaliveTimeout,
+		"MaxHandshakeAttempts":   block.MaxHandshakeAttempts,
+	} {
+		if r != nil {
+			t.Errorf("block must not carry %s, got %v", name, r)
+		}
+	}
+}
+
 // TestResolveServerAmneziaVersionLifecycle covers the persisted-block version
 // gate: a persisted block wins verbatim only when its transport-protection
 // state matches the requested version (persistedHasTP == wantTP); on a
@@ -554,25 +573,6 @@ func TestResolveServerAmneziaVersionLifecycle(t *testing.T) {
 		S4:                  12,
 		H1:                  &badoption.Range[uint32]{From: 1, To: 1},
 		HeaderProtectionKey: "c2VudGluZWxrZXk=",
-	}
-
-	assertNoTransportRanges := func(t *testing.T, block option.WireGuardAmnezia) {
-		t.Helper()
-		if block.HeaderProtectionKey != "" {
-			t.Errorf("block must not carry a header protection key, got %q", block.HeaderProtectionKey)
-		}
-		for name, r := range map[string]*badoption.Range[uint32]{
-			"ContentPaddingAddition": block.ContentPaddingAddition,
-			"RekeyAfterTime":         block.RekeyAfterTime,
-			"RekeyTimeout":           block.RekeyTimeout,
-			"RejectAfterTime":        block.RejectAfterTime,
-			"KeepaliveTimeout":       block.KeepaliveTimeout,
-			"MaxHandshakeAttempts":   block.MaxHandshakeAttempts,
-		} {
-			if r != nil {
-				t.Errorf("block must not carry %s, got %v", name, r)
-			}
-		}
 	}
 
 	t.Run("fresh_default_has_no_3x_fields", func(t *testing.T) {
